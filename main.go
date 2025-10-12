@@ -88,6 +88,11 @@ func (v *VerificationCode) ValidateCode(key, code string) (bool, error) {
 	}
 
 	validation := user.CheckValidation(code)
+
+	if !validation {
+		return false, errors.New("wrong number for validation")
+	}
+
 	v.ModifiedDoubleLinkList.Delete(user.Node)
 	delete(v.user, key)
 
@@ -161,5 +166,8 @@ func main() {
 
 	fmt.Println(code)
 
-	fmt.Println(codeManager.ValidateCode("janko", code))
+	for range 345 {
+		fmt.Println(codeManager.ValidateCode("janko", "4554"))
+	}
+
 }
