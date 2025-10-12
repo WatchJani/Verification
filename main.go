@@ -1,35 +1,30 @@
 package main
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"math/big"
+	"root/modified_double_link_list"
+	"root/user_code"
 	"sync"
 	"time"
 )
 
-// type TimeCleaner struct {
-// 	expireLoader *Node
-// 	trigger      time.Time
-// }
+func generateCode() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		return "", err
+	}
 
-// func (t *TimeCleaner) CheckPoint(newNode *Node) {
-// 	if newNode == nil {
-// 		t.expireLoader = newNode
-// 		return
-// 	}
-
-// 	if time.Now().Before(t.trigger) {
-// 		t.trigger = time.Now().Add(10 * time.Minute)
-// 		t.expireLoader = newNode
-// 	}
-// }
+	return fmt.Sprintf("%06d", n.Int64()), nil
+}
 
 type VerificationCode struct {
 	sync.Mutex
 	Configuration
-	user map[string]*UserCode
-	ModifiedDoubleLinkList
-	// TimeCleaner
+	user map[string]*user_code.UserCode
+	modified_double_link_list.ModifiedDoubleLinkList
 	ticker *time.Ticker
 }
 
@@ -46,7 +41,7 @@ func (v *VerificationCode) Delete() {
 
 func NewCodeManager(configuration ...Configuration) *VerificationCode {
 	v := VerificationCode{
-		user:   make(map[string]*UserCode),
+		user:   make(map[string]*user_code.UserCode),
 		ticker: time.NewTicker(10 * time.Minute),
 	}
 
@@ -75,6 +70,9 @@ func (v *VerificationCode) ValidateCode(key, code string) (bool, error) {
 
 	// time expire
 	if ok, time := user.CheckTimeExpire(); !ok {
+		v.ModifiedDoubleLinkList.Delete(user.Node)
+		delete(v.user, key)
+
 		return false, fmt.Errorf("this user doesnt has valid code anymore, code expire %v", time)
 	}
 
@@ -90,7 +88,7 @@ func (v *VerificationCode) ValidateCode(key, code string) (bool, error) {
 	}
 
 	validation := user.CheckValidation(code)
-	v.ModifiedDoubleLinkList.Delete(user.node)
+	v.ModifiedDoubleLinkList.Delete(user.Node)
 	delete(v.user, key)
 
 	return validation, nil
@@ -102,13 +100,13 @@ func (v *VerificationCode) GenerateCode(key string) (string, error) {
 
 	user := v.user[key]
 	if user == nil {
-		time := time.Now()
+		time := time.Now().Add(time.Duration(v.sessionDuration) * time.Minute)
 		currentNode := v.Add(key, time)
 		// v.CheckPoint(currentNode)
 
-		user = &UserCode{
-			node:      currentNode,
-			createdAt: time,
+		user = &user_code.UserCode{
+			Node:       currentNode,
+			ExpireTime: time,
 		}
 
 		v.user[key] = user
@@ -131,8 +129,7 @@ func (v *VerificationCode) GenerateCode(key string) (string, error) {
 	}
 
 	user.NewCode(code)
-	user.SetGenerateTime(time.Duration(v.sessionDuration))
-	user.ResetVerificationTry()
+	// user.ResetVerificationTry()
 
 	return code, nil
 }
@@ -156,13 +153,13 @@ func main() {
 
 	codeManager := NewCodeManager(configuration)
 
-	for range 150 {
-		code, err := codeManager.GenerateCode("janko")
-		if err != nil {
-			fmt.Println(err)
-			return
-		}
-
-		fmt.Println(code)
+	code, err := codeManager.GenerateCode("janko")
+	if err != nil {
+		fmt.Println(err)
+		return
 	}
+
+	fmt.Println(code)
+
+	fmt.Println(codeManager.ValidateCode("janko", code))
 }

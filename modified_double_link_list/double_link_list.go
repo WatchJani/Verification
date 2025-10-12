@@ -1,4 +1,4 @@
-package main
+package modified_double_link_list
 
 import (
 	"log"

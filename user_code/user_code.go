@@ -1,9 +1,7 @@
-package main
+package user_code
 
 import (
-	"crypto/rand"
-	"fmt"
-	"math/big"
+	"root/modified_double_link_list"
 	"time"
 )
 
@@ -12,8 +10,8 @@ type UserCode struct {
 	verificationCodeTry int
 	time                time.Time //penal time
 	generateCodeTry     int
-	createdAt           time.Time
-	node                *Node
+	ExpireTime          time.Time
+	Node                *modified_double_link_list.Node
 }
 
 func (u UserCode) IsPenalTime() bool {
@@ -22,15 +20,6 @@ func (u UserCode) IsPenalTime() bool {
 
 func (u *UserCode) GenerateIncrease() {
 	u.generateCodeTry++
-}
-
-func generateCode() (string, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
-	if err != nil {
-		return "", err
-	}
-
-	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
 func (u *UserCode) VerificationIncrease() {
@@ -64,7 +53,7 @@ func (u *UserCode) NewCode(code string) {
 }
 
 func (u *UserCode) SetGenerateTime(duration time.Duration) {
-	u.createdAt = time.Now().Add(time.Minute * duration)
+	u.ExpireTime = time.Now().Add(time.Minute * duration)
 }
 
 func (u *UserCode) ResetVerificationTry() {
@@ -72,5 +61,5 @@ func (u *UserCode) ResetVerificationTry() {
 }
 
 func (u *UserCode) CheckTimeExpire() (bool, time.Time) {
-	return u.time.After(time.Now()), u.time
+	return time.Now().Before(u.ExpireTime), u.ExpireTime
 }
