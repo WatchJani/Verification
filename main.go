@@ -1,143 +1,67 @@
 package main
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"math/big"
 	"sync"
 	"time"
 )
 
-type Node struct {
-	next     *Node
-	previous *Node
-	key      string
-}
+// type TimeCleaner struct {
+// 	expireLoader *Node
+// 	trigger      time.Time
+// }
 
-type ModifiedDoubleLinkList struct {
-	start        *Node
-	expireLoader *Node
-}
+// func (t *TimeCleaner) CheckPoint(newNode *Node) {
+// 	if newNode == nil {
+// 		t.expireLoader = newNode
+// 		return
+// 	}
 
-func (m *ModifiedDoubleLinkList) Add(key string, trigger time.Time) {
-	node := &Node{
-		next: m.start,
-		key:  key,
-	}
-
-	if trigger.After(time.Now()) {
-		m.expireLoader = node
-	}
-
-	if m.start != nil {
-		m.start.previous = node
-	}
-
-	m.start = node
-}
-
-func (m *ModifiedDoubleLinkList) Regenerate(node *Node) {
-	if node == m.start {
-		return
-	}
-
-	if node.next != nil {
-		node.next.previous = node.previous
-	}
-
-	if node.previous != nil {
-		node.previous.next = node.next
-		node.previous = nil
-	}
-
-	node.next = m.start
-	m.start = node
-}
-
-func (u UserCode) IsPenalTime() bool {
-	return time.Now().Before(u.time)
-}
-
-func (u *UserCode) GenerateIncrease() {
-	u.generateCodeTry++
-}
-
-func generateCode() (string, error) {
-	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
-	if err != nil {
-		return "", err
-	}
-
-	return fmt.Sprintf("%06d", n.Int64()), nil
-}
-
-func (u *UserCode) VerificationIncrease() {
-	u.verificationCodeTry++
-}
-
-func (u *UserCode) CheckGeneratePenaltyTime(numberOfTry int) bool {
-	return u.generateCodeTry > numberOfTry
-}
-
-func (u *UserCode) CheckVerificationPenaltyTime(numberOfTry int) bool {
-	return u.verificationCodeTry > numberOfTry
-}
-
-func (u UserCode) CheckValidation(code string) bool {
-	return u.code == code
-}
-
-func (u *UserCode) CreatePenaltyTime(penaltyTime time.Duration) {
-	u.time = time.Now().Add(time.Minute * penaltyTime)
-	u.verificationCodeTry = 0
-	u.generateCodeTry = 0
-}
-
-func (u *UserCode) PenaltyDuration() time.Time {
-	return u.time
-}
-
-func (u *UserCode) NewCode(code string) {
-	u.code = code
-}
-
-func (u *UserCode) SetGenerateTime(duration time.Duration) {
-	u.createdAt = time.Now().Add(time.Minute * duration)
-}
-
-func (u *UserCode) ResetVerificationTry() {
-	u.verificationCodeTry = 0
-}
-
-type UserCode struct {
-	code                string
-	verificationCodeTry int
-	time                time.Time //penal time
-	generateCodeTry     int
-	createdAt           time.Time
-}
-
-func (u *UserCode) CheckTimeExpire() (bool, time.Time) {
-	return u.time.After(time.Now()), u.time
-}
+// 	if time.Now().Before(t.trigger) {
+// 		t.trigger = time.Now().Add(10 * time.Minute)
+// 		t.expireLoader = newNode
+// 	}
+// }
 
 type VerificationCode struct {
 	sync.Mutex
 	Configuration
 	user map[string]*UserCode
+	ModifiedDoubleLinkList
+	// TimeCleaner
+	ticker *time.Ticker
 }
 
-func NewCodeManager(configuration ...Configuration) VerificationCode {
+func (v *VerificationCode) Delete() {
+	for {
+		expireKey, isExpired := v.ExpiredTime()
+		if !isExpired {
+			break
+		}
+
+		delete(v.user, expireKey)
+	}
+}
+
+func NewCodeManager(configuration ...Configuration) *VerificationCode {
 	v := VerificationCode{
-		user: make(map[string]*UserCode),
+		user:   make(map[string]*UserCode),
+		ticker: time.NewTicker(10 * time.Minute),
 	}
 
 	if len(configuration) > 0 {
 		v.Configuration = configuration[0]
 	}
 
-	return v
+	go func() {
+		for {
+			<-v.ticker.C
+			v.Delete()
+		}
+	}()
+
+	return &v
 }
 
 func (v *VerificationCode) ValidateCode(key, code string) (bool, error) {
@@ -166,6 +90,7 @@ func (v *VerificationCode) ValidateCode(key, code string) (bool, error) {
 	}
 
 	validation := user.CheckValidation(code)
+	v.ModifiedDoubleLinkList.Delete(user.node)
 	delete(v.user, key)
 
 	return validation, nil
@@ -177,7 +102,15 @@ func (v *VerificationCode) GenerateCode(key string) (string, error) {
 
 	user := v.user[key]
 	if user == nil {
-		user = &UserCode{}
+		time := time.Now()
+		currentNode := v.Add(key, time)
+		// v.CheckPoint(currentNode)
+
+		user = &UserCode{
+			node:      currentNode,
+			createdAt: time,
+		}
+
 		v.user[key] = user
 	}
 
